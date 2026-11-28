@@ -1035,6 +1035,11 @@ aside[hidden]{display:none}
 </div>
 </section>
 <section class="layerGroup" data-layer-group>
+<div class="layerParent"><button class="groupDisclosure" type="button" aria-expanded="false" aria-controls="railwayLayers" aria-label="展开铁路线路"><span class="treeChevron"></span><span class="layerSwatch" style="--swatch:#00b0f0"></span><span class="layerName">铁路线路</span></button><input id="railwaysToggle" type="checkbox" data-group="railways" aria-label="显示所有铁路线路"></div>
+<div class="layerChildren" id="railwayLayers" role="group" aria-label="铁路线路子图层" hidden>
+</div>
+</section>
+<section class="layerGroup" data-layer-group>
 <div class="layerParent"><button class="groupDisclosure" type="button" aria-expanded="false" aria-controls="highSpeedRailLayers" aria-label="展开高铁车站"><span class="treeChevron"></span><span class="layerSwatch" style="--swatch:#247ca3"></span><span class="layerName">高铁车站</span></button><input id="highSpeedRailToggle" type="checkbox" data-group="highSpeedRail" checked aria-label="显示所有高铁车站图层"></div>
 <div class="layerChildren" id="highSpeedRailLayers" role="group" aria-label="高铁车站子图层" hidden>
 <label class="layerRow"><span class="layerSwatch" style="--swatch:#247ca3"></span><span class="layerName">车站标记</span><input type="checkbox" data-layer="highSpeedRailStations" checked aria-label="显示高铁车站标记"></label>
@@ -1086,6 +1091,19 @@ import './data/region_elevation_stats.js';
 import './data/city_directory.js';
 import './data/relief_city_coordinates.js';
 import './data/highways.js';
+import './data/railways.js';
+(function buildRailwayLayersUI(){
+  const R=window.DUNIVERSE_RAILWAYS;const host=document.getElementById("railwayLayers");
+  if(!R||!host)return;
+  for(const g of R.groups||[]){
+    const label=document.createElement("label");label.className="layerRow";
+    const sw=document.createElement("span");sw.className="layerSwatch";sw.style.setProperty("--swatch",g.color||"#00b0f0");
+    const nm=document.createElement("span");nm.className="layerName";nm.textContent=g.lines.length>1?(g.id+"（"+g.lines.length+"条）"):g.id;
+    const chk=document.createElement("input");chk.type="checkbox";chk.dataset.layer="rail:"+g.id;
+    chk.setAttribute("aria-label","显示铁路"+g.id);
+    label.append(sw,nm,chk);host.appendChild(label);
+  }
+})();
 import './data/high_speed_rail.js';
 import './data/highway_geography.js';
 import './data/region_extrema.js';
@@ -3332,6 +3350,158 @@ function strokeHighwayCurves(curves){
   }
   ctx.stroke();
 }
+(window.DUNIVERSE_RAILWAYS||{});
+const RAIL_CLOSED=new Set(['H101','K4','K3','H102']);
+const RAIL_PRI={H:0,K:1,F:2,C:3};
+function railPriorityOf(id){const m=/^([A-Z]+)/.exec(id);return m&&RAIL_PRI[m[1]]!==undefined?RAIL_PRI[m[1]]:9;}
+function railPointOf(name){const p=RAIL_STATIONS[name];return p?{x:p[0],y:p[1]}:null;}
+const RAIL_STATIONS=(window.DUNIVERSE_RAILWAYS&&window.DUNIVERSE_RAILWAYS.stations)||{};
+const RAILWAY_LINES=((window.DUNIVERSE_RAILWAYS&&window.DUNIVERSE_RAILWAYS.lines)||[]).map(line=>({
+  id:line.id,name:line.name,group:line.group,color:line.color,priority:railPriorityOf(line.id),
+  paths:(line.paths||[]).map(ns=>ns.map(railPointOf).filter(Boolean)).filter(a=>a.length>1),
+  stationNames:[].concat(...(line.paths||[]))
+}));
+const RAILWAY_STATION_LIST=(function(){
+  const m=new Map();
+  for(const line of RAILWAY_LINES)for(const n of line.stationNames){
+    const p=RAIL_STATIONS[n];if(!p)continue;
+    let e=m.get(n);if(!e){e={name:n,x:p[0],y:p[1],lines:[]};m.set(n,e);}
+    if(e.lines.indexOf(line.id)<0)e.lines.push(line.id);
+  }
+  return [...m.values()];
+})();
+function railVisible(group){return layerVisibility.get('rail:'+group)===true;}
+function traceRailPath(points,closed){
+  if(points.length<2)return;
+  ctx.moveTo(points[0].x,points[0].y);
+  if(points.length===2){ctx.lineTo(points[1].x,points[1].y);if(closed)ctx.closePath();return;}
+  for(let i=1;i<points.length-1;i++){
+    const xc=(points[i].x+points[i+1].x)/2,yc=(points[i].y+points[i+1].y)/2;
+    ctx.quadraticCurveTo(points[i].x,points[i].y,xc,yc);
+  }
+  const last=points[points.length-1];
+  if(closed){ctx.closePath();}else{ctx.lineTo(last.x,last.y);}
+}
+let RAIL_LABEL_LINES=[];
+function drawRailways(scale){
+  const inv=1/Math.max(scale,.001);
+  RAIL_LABEL_LINES=RAILWAY_LINES.filter(line=>railVisible(line.group));
+  if(!RAIL_LABEL_LINES.length)return;
+  ctx.save();ctx.lineCap='round';ctx.lineJoin='round';ctx.setLineDash([]);
+  for(const line of RAIL_LABEL_LINES.slice().sort((a,b)=>b.priority-a.priority)){
+    const closed=RAIL_CLOSED.has(line.id);
+    for(const path of line.paths){
+      ctx.beginPath();traceRailPath(path,closed);
+      ctx.lineWidth=5.4*inv;ctx.strokeStyle='rgba(255,255,255,.85)';ctx.stroke();
+      ctx.lineWidth=3*inv;ctx.strokeStyle=line.color;ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+function drawRailwayIdLabels(scale){
+  if(!RAIL_LABEL_LINES.length)return;
+  const inv=1/Math.max(scale,.001);
+  ctx.save();ctx.setLineDash([]);ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.font='600 '+(11*inv)+'px system-ui,"Microsoft YaHei",sans-serif';
+  for(const line of RAIL_LABEL_LINES.slice().sort((a,b)=>b.priority-a.priority)){
+    for(const path of line.paths){
+      if(path.length<2)continue;
+      const mid=path[Math.floor(path.length/2)];
+      if(mid.x<vb.x-40||mid.x>vb.x+vb.w+40||mid.y<vb.y-40||mid.y>vb.y+vb.h+40)continue;
+      const w=ctx.measureText(line.id).width;
+      ctx.fillStyle='rgba(255,255,255,.92)';
+      ctx.fillRect(mid.x-w/2-2.5*inv,mid.y-7*inv,w+5*inv,14*inv);
+      ctx.strokeStyle='rgba(255,255,255,.95)';ctx.lineWidth=2.6*inv;
+      ctx.strokeText(line.id,mid.x,mid.y);
+      ctx.fillStyle=line.color;ctx.fillText(line.id,mid.x,mid.y);
+    }
+  }
+  ctx.restore();
+}
+function segPointDistance(px,py,ax,ay,bx,by){
+  const dx=bx-ax,dy=by-ay;const len2=dx*dx+dy*dy;
+  let u=len2?((px-ax)*dx+(py-ay)*dy)/len2:0;u=Math.max(0,Math.min(1,u));
+  return Math.hypot(px-(ax+u*dx),py-(ay+u*dy));
+}
+function railwayHitTest(point,scale){
+  const tol=9/Math.max(scale,.001);
+  let best=null;
+  for(const line of RAILWAY_LINES){
+    if(!railVisible(line.group))continue;
+    for(const path of line.paths){
+      for(let i=0;i<path.length-1;i++){
+        const d=segPointDistance(point.x,point.y,path[i].x,path[i].y,path[i+1].x,path[i+1].y);
+        if(d<=tol&&(!best||d<best.d||(d===best.d&&line.priority<best.line.priority)))best={d,line};
+      }
+    }
+  }
+  let stn=null;
+  const stol=Math.max(7/scale,3.5);
+  for(const s of RAILWAY_STATION_LIST){
+    if(!s.lines.some(id=>railVisible(id.split('-')[0])))continue;
+    const d=Math.hypot(point.x-s.x,point.y-s.y);
+    if(d<=stol&&(!stn||d<stn.d))stn={d,s};
+  }
+  if(stn&&(!best||stn.d<=best.d))return{kind:'railStation',station:stn.s};
+  if(best)return{kind:'railLine',line:best.line};
+  return null;
+}
+function railPixelToLongitude(x){
+  let lo=-10,hi=12;
+  for(let i=0;i<44;i++){const m=(lo+hi)/2;if(saturnMapCoordinatesToPixel(m,0).x<x)lo=m;else hi=m;}
+  return (lo+hi)/2;
+}
+function railPixelToLatitude(y){
+  let lo=3.4,hi=6.6;
+  for(let i=0;i<44;i++){const m=(lo+hi)/2;if(saturnMapCoordinatesToPixel(0,m).y>y)lo=m;else hi=m;}
+  return (lo+hi)/2;
+}
+function selectRailway(hit){
+  const panel=document.getElementById('highwayInfoPanel');
+  const title=document.getElementById('highwayInfoTitle');
+  const content=document.getElementById('highwayInfoContent');
+  const note=document.getElementById('highwayInfoNote');
+  if(!panel||!content)return;
+  content.replaceChildren();
+  const addRow=(k,v)=>{
+    const row=document.createElement('div');row.className='coordRow';
+    const a=document.createElement('span');a.textContent=k;
+    const b=document.createElement('b');b.textContent=v;
+    row.append(a,b);content.appendChild(row);
+  };
+  if(hit.kind==='railLine'){
+    const line=hit.line;const names=[];
+    let px=0;
+    for(const path of line.paths){
+      for(const n of path)if(names.indexOf(n)<0)names.push(n);
+      for(let i=0;i<path.length-1;i++)px+=Math.hypot(path[i].x-path[i+1].x,path[i].y-path[i+1].y);
+    }
+    const kmPerPx=Number(window.DUNIVERSE_HIGHWAY_GEOGRAPHY&&window.DUNIVERSE_HIGHWAY_GEOGRAPHY.projectionScaleKmPerPixel);
+    title.textContent='铁路线路 '+line.id;
+    addRow('线路号',line.id);
+    addRow('所属主线路',line.group);
+    addRow('车站数',String(names.length));
+    addRow('线路长度',Number.isFinite(kmPerPx)?('约 '+Math.round(px*kmPerPx)+' km'):'暂无');
+    addRow('途经站点',names.join(' · '));
+    note.textContent='共线线路按 H>K>F>C 优先级显示标号；长度按当前地图投影估算。';
+  }else{
+    const s=hit.station;
+    const cid=window.DUNIVERSE_RAILWAYS&&window.DUNIVERSE_RAILWAYS.stationCity&&window.DUNIVERSE_RAILWAYS.stationCity[s.name];
+    const city=(window.DUNIVERSE_CITY_DIRECTORY||[]).find(c=>c.id===cid);
+    const province=city&&(window.DUNIVERSE_REGION_DIRECTORY||[]).find(r=>r.id===city.parentId);
+    const major=province&&(window.DUNIVERSE_REGION_DIRECTORY||[]).find(r=>r.id===province.parentId);
+    title.textContent='铁路车站 '+s.name;
+    addRow('车站',s.name);
+    addRow('所属线路',s.lines.join('、'));
+    addRow('所在城市',city?city.name:'暂无');
+    addRow('所属省份',province?province.name:'暂无');
+    addRow('所属大区',major?major.name:'暂无');
+    const lon=railPixelToLongitude(s.x),lat=railPixelToLatitude(s.y);
+    addRow('土星坐标',lon.toFixed(2)+'°, '+lat.toFixed(2)+'°');
+    note.textContent='土星坐标为项目自定义坐标（自定义纬度 = 真实纬度 ÷ 6）。';
+  }
+  panel.hidden=false;
+}
 function drawHighways(scale){
   const inverseScale=1/Math.max(scale,.001);
   HIGHWAY_LABEL_GROUPS=[];
@@ -3509,6 +3679,7 @@ function draw(){
   }
   if(!highwaysDrawn){drawHighways(scale);highwaysDrawn=true;}
   if(!highwayLabelsDrawn)drawHighwayIdLabels(scale);
+  drawRailways(scale);drawRailwayIdLabels(scale);
   if(oceanDepthPoint){
     ctx.save();ctx.beginPath();ctx.arc(oceanDepthPoint.x,oceanDepthPoint.y,5/scale,0,Math.PI*2);
     ctx.fillStyle='#245d73';ctx.fill();ctx.lineWidth=2/scale;ctx.strokeStyle='#fff';ctx.stroke();ctx.restore();
@@ -4299,8 +4470,8 @@ canvas.addEventListener('pointerdown',event=>{
   stopViewAnimation();stopZoomAnimation();
   beginInteractiveRender();
   panPreviewCanvas.width=canvas.width;panPreviewCanvas.height=canvas.height;panPreviewCtx.drawImage(canvas,0,0);
-  const mapPoint=canvasToMap(event.clientX,event.clientY),highway=highwayHitTest(mapPoint,canvasMetrics().scale);
-  const place=highway||mapFeatureHitTest(event.clientX,event.clientY,true);
+  const mapPoint=canvasToMap(event.clientX,event.clientY);const railHit=railwayHitTest(mapPoint,canvasMetrics().scale),highway=highwayHitTest(mapPoint,canvasMetrics().scale);
+  const place=railHit||highway||mapFeatureHitTest(event.clientX,event.clientY,true);
   drag={x:event.clientX,y:event.clientY,vx:vb.x,vy:vb.y,moved:false,place,panFrame:panPreviewCanvas};
   canvas.classList.add('dragging');canvas.setPointerCapture(event.pointerId);
 });
@@ -4326,7 +4497,7 @@ function endDrag(event){
   finishInteractiveRender();
   if(event.type==='pointerup'&&!moved){
     clearElevationSample();
-    if(place?.kind==='highway')selectHighway(place);else if(place){if(['country','major','province'].includes(place.kind))selectArea(place,true,true);else selectNamedPlaceSearchResult(place);}
+    if(place?.kind==='railLine'||place?.kind==='railStation')selectRailway(place);else if(place?.kind==='highway')selectHighway(place);else if(place){if(['country','major','province'].includes(place.kind))selectArea(place,true,true);else selectNamedPlaceSearchResult(place);}
     else selectOceanDepth(canvasToMap(event.clientX,event.clientY));
   }
 }
@@ -4383,7 +4554,7 @@ function endTouchGesture(event,cancelled=false){
   const {moved,place}=drag;drag=null;canvas.classList.remove('dragging');finishInteractiveRender();
   if(!cancelled&&!moved){
     const touch=event.changedTouches[0];clearElevationSample();
-    if(place?.kind==='highway')selectHighway(place);else if(place){if(['country','major','province'].includes(place.kind))selectArea(place,true,true);else selectNamedPlaceSearchResult(place);}
+    if(place?.kind==='railLine'||place?.kind==='railStation')selectRailway(place);else if(place?.kind==='highway')selectHighway(place);else if(place){if(['country','major','province'].includes(place.kind))selectArea(place,true,true);else selectNamedPlaceSearchResult(place);}
     else selectOceanDepth(canvasToMap(touch.clientX,touch.clientY));
   }
 }
