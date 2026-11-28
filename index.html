@@ -1039,13 +1039,7 @@ aside[hidden]{display:none}
 <div class="layerChildren" id="railwayLayers" role="group" aria-label="铁路线路子图层" hidden>
 </div>
 </section>
-<section class="layerGroup" data-layer-group>
-<div class="layerParent"><button class="groupDisclosure" type="button" aria-expanded="false" aria-controls="highSpeedRailLayers" aria-label="展开高铁车站"><span class="treeChevron"></span><span class="layerSwatch" style="--swatch:#247ca3"></span><span class="layerName">高铁车站</span></button><input id="highSpeedRailToggle" type="checkbox" data-group="highSpeedRail" checked aria-label="显示所有高铁车站图层"></div>
-<div class="layerChildren" id="highSpeedRailLayers" role="group" aria-label="高铁车站子图层" hidden>
-<label class="layerRow"><span class="layerSwatch" style="--swatch:#247ca3"></span><span class="layerName">车站标记</span><input type="checkbox" data-layer="highSpeedRailStations" checked aria-label="显示高铁车站标记"></label>
-<label class="layerRow"><span class="layerSwatch" style="--swatch:#247ca3"></span><span class="layerName">车站名称</span><input type="checkbox" data-layer="highSpeedRailStationNames" checked aria-label="显示高铁车站名称"></label>
-</div>
-</section>
+
 <section class="layerGroup" data-layer-group>
  <div class="layerParent"><button class="groupDisclosure" type="button" aria-expanded="false" aria-controls="cityLayers" aria-label="&#x5c55;&#x5f00;&#x57ce;&#x5e02;&#x3001;&#x9996;&#x90fd;&#x4e0e;&#x7701;&#x4f1a;"><span class="treeChevron"></span><span class="layerSwatch" style="--swatch:#303a40"></span><span class="layerName">&#x57ce;&#x5e02;&#x3001;&#x9996;&#x90fd;&#x4e0e;&#x7701;&#x4f1a;</span></button><input id="citiesToggle" type="checkbox" data-group="cities" checked aria-label="&#x663e;&#x793a;&#x57ce;&#x5e02;&#x3001;&#x9996;&#x90fd;&#x548c;&#x7701;&#x4f1a;&#x56fe;&#x5c42;"></div>
  <div class="layerChildren" id="cityLayers" role="group" aria-label="&#x57ce;&#x5e02;&#x3001;&#x9996;&#x90fd;&#x53ca;&#x7701;&#x4f1a;&#x5b50;&#x56fe;&#x5c42;" hidden>
@@ -1104,7 +1098,6 @@ import './data/railways.js';
     label.append(sw,nm,chk);host.appendChild(label);
   }
 })();
-import './data/high_speed_rail.js';
 import './data/highway_geography.js';
 import './data/region_extrema.js';
 import './data/bathymetry.js';
@@ -1218,9 +1211,6 @@ for(const entry of CITY_DIRECTORY){if(entry.tongueName){const group=CITY_BY_TONG
 const CITY_COORDINATE_DATA=window.DUNIVERSE_CITY_COORDINATES||{cities:[]};
 const CITY_COORDINATE_BY_ID=new Map(CITY_COORDINATE_DATA.cities.map(entry=>[entry.id,entry]));
 const HIGHWAY_ROUTES=window.DUNIVERSE_HIGHWAY_ROUTES||[];
-const HIGH_SPEED_RAIL=window.DUNIVERSE_HIGH_SPEED_RAIL||{stations:[]};
-const HIGH_SPEED_RAIL_STATIONS=HIGH_SPEED_RAIL.stations||[];
-const HIGH_SPEED_RAIL_MARKER_DETAIL_WIDTH=800,HIGH_SPEED_RAIL_LABEL_DETAIL_WIDTH=280;
 const HIGHWAY_ROUTE_GEOGRAPHY=window.DUNIVERSE_HIGHWAY_GEOGRAPHY?.routes||{};
 let HIGHWAY_LABEL_GROUPS=[];
 const HIGHWAY_POINT_BY_NAME=new Map(CITY_COORDINATE_DATA.cities
@@ -3099,31 +3089,6 @@ function highwayBezierControls(points,closed,index){
     control2:{x:p2.x-tangent2.x/3,y:p2.y-tangent2.y/3},end:p2
   };
 }
-function drawHighSpeedRailStations(scale,zoomWidth){
-  if(layerVisibility.get('highSpeedRailStations')===false||zoomWidth>HIGH_SPEED_RAIL_MARKER_DETAIL_WIDTH)return;
-  const inverseScale=1/Math.max(scale,.001);
-  ctx.save();ctx.lineJoin='round';ctx.textBaseline='middle';
-  for(const station of HIGH_SPEED_RAIL_STATIONS){
-    const x=Number(station.x),y=Number(station.y);if(!Number.isFinite(x)||!Number.isFinite(y))continue;
-    const size=10*inverseScale,left=x-size/2,top=y-size/2;
-    ctx.fillStyle='rgba(255,255,255,.98)';ctx.fillRect(left-1.3*inverseScale,top-1.3*inverseScale,size+2.6*inverseScale,size+2.6*inverseScale);
-    ctx.fillStyle='#247ca3';ctx.fillRect(left,top,size,size);
-    ctx.strokeStyle='#fff';ctx.lineWidth=1.15*inverseScale;
-    ctx.beginPath();ctx.moveTo(x-1.45*inverseScale,y-2.8*inverseScale);ctx.lineTo(x-1.45*inverseScale,y+2.8*inverseScale);
-    ctx.moveTo(x+1.45*inverseScale,y-2.8*inverseScale);ctx.lineTo(x+1.45*inverseScale,y+2.8*inverseScale);ctx.stroke();
-    ctx.beginPath();ctx.moveTo(x-2.5*inverseScale,y);ctx.lineTo(x+2.5*inverseScale,y);ctx.stroke();
-    if(layerVisibility.get('highSpeedRailStationNames')===false||zoomWidth>HIGH_SPEED_RAIL_LABEL_DETAIL_WIDTH)continue;
-    const label=station.name||'';if(!label)continue;
-    const direction=station.direction;
-    const textX=x+(direction==='east'?9:direction==='west'?-9:0)*inverseScale;
-    const textY=y+(direction==='north'?-10:direction==='south'?10:0)*inverseScale;
-    ctx.font=`650 ${13*inverseScale}px "Microsoft YaHei","Noto Sans CJK SC",sans-serif`;
-    ctx.textAlign=direction==='east'?'left':direction==='west'?'right':'center';
-    ctx.lineWidth=3.2*inverseScale;ctx.strokeStyle='rgba(255,255,255,.98)';ctx.strokeText(label,textX,textY);
-    ctx.fillStyle='#163f53';ctx.fillText(label,textX,textY);
-  }
-  ctx.restore();
-}
 function sampleHighwayPath(points,closed){
   if(points.length<2)return points.slice();
   const samples=[points[0]],segments=closed?points.length:points.length-1;
@@ -3374,7 +3339,13 @@ const RAILWAY_STATION_LIST=(function(){
   }
   return Array.from(m.values());
 })();
-function railVisible(g){return layerVisibility.get('rail:'+g)===true;}
+function railVisible(g){
+  const own=layerVisibility.get('rail:'+g);
+  if(own===true)return true;
+  if(own===false)return false;
+  const master=document.getElementById('railwaysToggle');
+  return !!(master&&master.checked);
+}
 function traceRailPath(points,closed){
   ctx.moveTo(points[0].x,points[0].y);
   for(let i=1;i<points.length;i++)ctx.lineTo(points[i].x,points[i].y);
@@ -3397,14 +3368,27 @@ function drawRailways(scale){
     }
   }
   const seen=Object.create(null);
-  ctx.lineWidth=1*inv;ctx.strokeStyle='rgba(70,84,92,.9)';ctx.fillStyle='#fff';
+  const showNames=vb.w<=380;
+  ctx.lineJoin='round';ctx.textBaseline='middle';
   for(const line of RAIL_LABEL_LINES){
     for(const n of line.stationNames){
       if(seen[n])continue;seen[n]=1;
       const q=RAIL_STATIONS[n];if(!q)continue;
       const x=q[0],y=q[1];
       if(x<vb.x-10||x>vb.x+vb.w+10||y<vb.y-10||y>vb.y+vb.h+10)continue;
-      ctx.beginPath();ctx.arc(x,y,1.9*inv,0,6.2832);ctx.fill();ctx.stroke();
+      const size=9*inv,left=x-size/2,top=y-size/2;
+      ctx.fillStyle='rgba(255,255,255,.98)';ctx.fillRect(left-1.3*inv,top-1.3*inv,size+2.6*inv,size+2.6*inv);
+      ctx.fillStyle=line.color||'#247ca3';ctx.fillRect(left,top,size,size);
+      ctx.strokeStyle='#fff';ctx.lineWidth=1.15*inv;
+      ctx.beginPath();ctx.moveTo(x-1.3*inv,y-2.6*inv);ctx.lineTo(x-1.3*inv,y+2.6*inv);
+      ctx.moveTo(x+1.3*inv,y-2.6*inv);ctx.lineTo(x+1.3*inv,y+2.6*inv);
+      ctx.moveTo(x-2.3*inv,y);ctx.lineTo(x+2.3*inv,y);ctx.stroke();
+      if(!showNames)continue;
+      ctx.font='650 '+(12*inv)+'px "Microsoft YaHei","Noto Sans CJK SC",sans-serif';
+      ctx.textAlign='left';
+      ctx.lineWidth=3.2*inv;ctx.strokeStyle='rgba(255,255,255,.98)';
+      ctx.strokeText(n,x+7*inv,y-9*inv);
+      ctx.fillStyle='#163f53';ctx.fillText(n,x+7*inv,y-9*inv);
     }
   }
   ctx.restore();
@@ -3703,7 +3687,6 @@ function draw(){
     ctx.lineWidth=1.5/scale;ctx.strokeStyle='#754219';ctx.stroke();ctx.restore();
     positionElevationTooltip();
   }
-  drawHighSpeedRailStations(scale,zoomWidth);
 }
 function updateCanvasBackingStore(){
   const width=canvas.clientWidth,height=canvas.clientHeight;
