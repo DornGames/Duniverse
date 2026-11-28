@@ -3350,50 +3350,61 @@ function strokeHighwayCurves(curves){
   }
   ctx.stroke();
 }
-(window.DUNIVERSE_RAILWAYS||{});
+const RL=window.DUNIVERSE_RAILWAYS||{};
+const RAIL_STATIONS=RL.stations||{};
 const RAIL_CLOSED=new Set(['H101','K4','K3','H102']);
 const RAIL_PRI={H:0,K:1,F:2,C:3};
 function railPriorityOf(id){const m=/^([A-Z]+)/.exec(id);return m&&RAIL_PRI[m[1]]!==undefined?RAIL_PRI[m[1]]:9;}
-function railPointOf(name){const p=RAIL_STATIONS[name];return p?{x:p[0],y:p[1]}:null;}
-const RAIL_STATIONS=(window.DUNIVERSE_RAILWAYS&&window.DUNIVERSE_RAILWAYS.stations)||{};
-const RAILWAY_LINES=((window.DUNIVERSE_RAILWAYS&&window.DUNIVERSE_RAILWAYS.lines)||[]).map(line=>({
-  id:line.id,name:line.name,group:line.group,color:line.color,priority:railPriorityOf(line.id),
-  paths:(line.paths||[]).map(ns=>ns.map(railPointOf).filter(Boolean)).filter(a=>a.length>1),
-  stationNames:[].concat(...(line.paths||[]))
-}));
+const RAILWAY_LINES=(RL.lines||[]).map(function(line){
+  const sm=(RL.smoothed&&RL.smoothed[line.id])||[];
+  const paths=sm.map(function(pa){return pa.map(function(q){return {x:q[0],y:q[1]};});}).filter(function(a){return a.length>1;});
+  return {id:line.id,name:line.name,group:line.group,color:line.color,priority:railPriorityOf(line.id),paths:paths,stationNames:[].concat.apply([],(line.paths||[]))};
+});
 const RAILWAY_STATION_LIST=(function(){
   const m=new Map();
-  for(const line of RAILWAY_LINES)for(const n of line.stationNames){
-    const p=RAIL_STATIONS[n];if(!p)continue;
-    let e=m.get(n);if(!e){e={name:n,x:p[0],y:p[1],lines:[]};m.set(n,e);}
-    if(e.lines.indexOf(line.id)<0)e.lines.push(line.id);
+  for(let i=0;i<RAILWAY_LINES.length;i++){
+    const line=RAILWAY_LINES[i];
+    for(let j=0;j<line.stationNames.length;j++){
+      const n=line.stationNames[j],qp=RAIL_STATIONS[n];
+      if(!qp)continue;
+      let e=m.get(n);
+      if(!e){e={name:n,x:qp[0],y:qp[1],lines:[]};m.set(n,e);}
+      if(e.lines.indexOf(line.id)<0)e.lines.push(line.id);
+    }
   }
-  return [...m.values()];
+  return Array.from(m.values());
 })();
-function railVisible(group){return layerVisibility.get('rail:'+group)===true;}
+function railVisible(g){return layerVisibility.get('rail:'+g)===true;}
 function traceRailPath(points,closed){
-  if(points.length<2)return;
   ctx.moveTo(points[0].x,points[0].y);
-  if(points.length===2){ctx.lineTo(points[1].x,points[1].y);if(closed)ctx.closePath();return;}
-  for(let i=1;i<points.length-1;i++){
-    const xc=(points[i].x+points[i+1].x)/2,yc=(points[i].y+points[i+1].y)/2;
-    ctx.quadraticCurveTo(points[i].x,points[i].y,xc,yc);
-  }
-  const last=points[points.length-1];
-  if(closed){ctx.closePath();}else{ctx.lineTo(last.x,last.y);}
+  for(let i=1;i<points.length;i++)ctx.lineTo(points[i].x,points[i].y);
+  if(closed)ctx.closePath();
 }
 let RAIL_LABEL_LINES=[];
 function drawRailways(scale){
   const inv=1/Math.max(scale,.001);
-  RAIL_LABEL_LINES=RAILWAY_LINES.filter(line=>railVisible(line.group));
+  RAIL_LABEL_LINES=[];
+  for(let i=0;i<RAILWAY_LINES.length;i++){if(railVisible(RAILWAY_LINES[i].group))RAIL_LABEL_LINES.push(RAILWAY_LINES[i]);}
   if(!RAIL_LABEL_LINES.length)return;
   ctx.save();ctx.lineCap='round';ctx.lineJoin='round';ctx.setLineDash([]);
-  for(const line of RAIL_LABEL_LINES.slice().sort((a,b)=>b.priority-a.priority)){
+  const order=RAIL_LABEL_LINES.slice().sort(function(a,b){return b.priority-a.priority;});
+  for(const line of order){
     const closed=RAIL_CLOSED.has(line.id);
     for(const path of line.paths){
       ctx.beginPath();traceRailPath(path,closed);
-      ctx.lineWidth=5.4*inv;ctx.strokeStyle='rgba(255,255,255,.85)';ctx.stroke();
-      ctx.lineWidth=3*inv;ctx.strokeStyle=line.color;ctx.stroke();
+      ctx.lineWidth=4.6*inv;ctx.strokeStyle='rgba(255,255,255,.82)';ctx.stroke();
+      ctx.lineWidth=2.4*inv;ctx.strokeStyle=line.color;ctx.stroke();
+    }
+  }
+  const seen=Object.create(null);
+  ctx.lineWidth=1*inv;ctx.strokeStyle='rgba(70,84,92,.9)';ctx.fillStyle='#fff';
+  for(const line of RAIL_LABEL_LINES){
+    for(const n of line.stationNames){
+      if(seen[n])continue;seen[n]=1;
+      const q=RAIL_STATIONS[n];if(!q)continue;
+      const x=q[0],y=q[1];
+      if(x<vb.x-10||x>vb.x+vb.w+10||y<vb.y-10||y>vb.y+vb.h+10)continue;
+      ctx.beginPath();ctx.arc(x,y,1.9*inv,0,6.2832);ctx.fill();ctx.stroke();
     }
   }
   ctx.restore();
@@ -3403,7 +3414,8 @@ function drawRailwayIdLabels(scale){
   const inv=1/Math.max(scale,.001);
   ctx.save();ctx.setLineDash([]);ctx.textAlign='center';ctx.textBaseline='middle';
   ctx.font='600 '+(11*inv)+'px system-ui,"Microsoft YaHei",sans-serif';
-  for(const line of RAIL_LABEL_LINES.slice().sort((a,b)=>b.priority-a.priority)){
+  const order=RAIL_LABEL_LINES.slice().sort(function(a,b){return b.priority-a.priority;});
+  for(const line of order){
     for(const path of line.paths){
       if(path.length<2)continue;
       const mid=path[Math.floor(path.length/2)];
@@ -3419,7 +3431,7 @@ function drawRailwayIdLabels(scale){
   ctx.restore();
 }
 function segPointDistance(px,py,ax,ay,bx,by){
-  const dx=bx-ax,dy=by-ay;const len2=dx*dx+dy*dy;
+  const dx=bx-ax,dy=by-ay,len2=dx*dx+dy*dy;
   let u=len2?((px-ax)*dx+(py-ay)*dy)/len2:0;u=Math.max(0,Math.min(1,u));
   return Math.hypot(px-(ax+u*dx),py-(ay+u*dy));
 }
@@ -3431,16 +3443,15 @@ function railwayHitTest(point,scale){
     for(const path of line.paths){
       for(let i=0;i<path.length-1;i++){
         const d=segPointDistance(point.x,point.y,path[i].x,path[i].y,path[i+1].x,path[i+1].y);
-        if(d<=tol&&(!best||d<best.d||(d===best.d&&line.priority<best.line.priority)))best={d,line};
+        if(d<=tol&&(!best||d<best.d||(d===best.d&&line.priority<best.line.priority)))best={d:d,line:line};
       }
     }
   }
-  let stn=null;
-  const stol=Math.max(7/scale,3.5);
+  let stn=null;const stol=Math.max(7/scale,3.5);
   for(const s of RAILWAY_STATION_LIST){
-    if(!s.lines.some(id=>railVisible(id.split('-')[0])))continue;
+    if(!s.lines.some(function(id){return railVisible(id.split('-')[0]);}))continue;
     const d=Math.hypot(point.x-s.x,point.y-s.y);
-    if(d<=stol&&(!stn||d<stn.d))stn={d,s};
+    if(d<=stol&&(!stn||d<stn.d))stn={d:d,s:s};
   }
   if(stn&&(!best||stn.d<=best.d))return{kind:'railStation',station:stn.s};
   if(best)return{kind:'railLine',line:best.line};
@@ -3463,7 +3474,7 @@ function selectRailway(hit){
   const note=document.getElementById('highwayInfoNote');
   if(!panel||!content)return;
   content.replaceChildren();
-  const addRow=(k,v)=>{
+  const addRow=function(k,v){
     const row=document.createElement('div');row.className='coordRow';
     const a=document.createElement('span');a.textContent=k;
     const b=document.createElement('b');b.textContent=v;
@@ -3473,9 +3484,9 @@ function selectRailway(hit){
     const line=hit.line;const names=[];
     let px=0;
     for(const path of line.paths){
-      for(const n of path)if(names.indexOf(n)<0)names.push(n);
       for(let i=0;i<path.length-1;i++)px+=Math.hypot(path[i].x-path[i+1].x,path[i].y-path[i+1].y);
     }
+    for(const n of line.stationNames)if(names.indexOf(n)<0)names.push(n);
     const kmPerPx=Number(window.DUNIVERSE_HIGHWAY_GEOGRAPHY&&window.DUNIVERSE_HIGHWAY_GEOGRAPHY.projectionScaleKmPerPixel);
     title.textContent='铁路线路 '+line.id;
     addRow('线路号',line.id);
@@ -3486,10 +3497,10 @@ function selectRailway(hit){
     note.textContent='共线线路按 H>K>F>C 优先级显示标号；长度按当前地图投影估算。';
   }else{
     const s=hit.station;
-    const cid=window.DUNIVERSE_RAILWAYS&&window.DUNIVERSE_RAILWAYS.stationCity&&window.DUNIVERSE_RAILWAYS.stationCity[s.name];
-    const city=(window.DUNIVERSE_CITY_DIRECTORY||[]).find(c=>c.id===cid);
-    const province=city&&(window.DUNIVERSE_REGION_DIRECTORY||[]).find(r=>r.id===city.parentId);
-    const major=province&&(window.DUNIVERSE_REGION_DIRECTORY||[]).find(r=>r.id===province.parentId);
+    const cid=RL.stationCity&&RL.stationCity[s.name];
+    const city=(window.DUNIVERSE_CITY_DIRECTORY||[]).find(function(c){return c.id===cid;});
+    const province=city&&(window.DUNIVERSE_REGION_DIRECTORY||[]).find(function(r){return r.id===city.parentId;});
+    const major=province&&(window.DUNIVERSE_REGION_DIRECTORY||[]).find(function(r){return r.id===province.parentId;});
     title.textContent='铁路车站 '+s.name;
     addRow('车站',s.name);
     addRow('所属线路',s.lines.join('、'));
